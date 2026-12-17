@@ -16,6 +16,28 @@ STATION_USER=$(sed -n 's/^BIRDNET_USER=//p' /etc/birdnet/birdnet.conf)
 echo "$STATION_USER"
 ```
 
+## Lazy listening: the live stream runs only while someone listens
+
+The live stream is separate from bird recording. `birdnet_recording.service`
+always records, and identification and the saved clips come from those
+recordings. `livestream.service` only feeds the listen button.
+
+The live stream is not started at boot. Pressing listen asks
+`avian-admin-control live-audio-start` to start it, and `livestream.sh` stops
+it again once Icecast has reported no listeners for a minute. That keeps the
+MP3 encoder and its steady CPU load off while no one listens.
+To hear the microphone from a terminal, start the stream first:
+
+```bash
+sudo systemctl start livestream.service
+```
+
+Players that open `/stream` directly, such as VLC or a home automation
+system, need the stream running all the time. Turn off **Lazy listening** in
+settings, or set `LAZY_LISTENING=0` in `birdnet.conf` and run
+`sudo /usr/local/sbin/avian-service-refresh --audio-policy`. The stream then
+starts at boot and runs until stopped, as it did before.
+
 ## Running the live stream and the analysis at the same time
 
 `birdnet_recording.sh` and `livestream.sh` both open `$REC_CARD`:
@@ -109,10 +131,12 @@ In `/etc/birdnet/birdnet.conf`:
 REC_CARD="birdmic"
 ```
 
-Restart both services:
+Restart the recording service. The live stream uses the new device the next
+time someone presses listen:
 
 ```bash
-sudo systemctl restart birdnet_recording.service livestream.service
+sudo systemctl restart birdnet_recording.service
+sudo systemctl stop livestream.service
 ```
 
 ### 4. Check both services as the station user
@@ -136,12 +160,14 @@ wait
 # ... and once through ffmpeg (as the live stream does)
 sudo -u "$STATION_USER" ffmpeg -hide_banner -loglevel error -f alsa -i birdmic -t 3 -f null -
 
-# both services, and why they stopped if they did
+# start the live stream, then check both services and why they stopped if they did
+sudo systemctl start livestream.service
 systemctl status birdnet_recording.service livestream.service --no-pager
 journalctl -u birdnet_recording.service -u livestream.service -n 30 --no-pager
 ```
 
 Both readers should succeed, and both services should be `active (running)`.
+The live stream stops itself a minute later, because no one is listening.
 
 If a step fails, treat that as a clue, not a verdict. A failing sharing test
 does not by itself prove that your driver cannot do dsnoop. Other common
@@ -164,12 +190,13 @@ causes:
 
 Work through these before concluding the card cannot be shared. Only if the
 checks above are clean and the driver still refuses to create the dsnoop
-device is turning off `livestream.service` the fallback.
+device is a direct `hw:` or `plughw:` device the fallback. The listen button
+then reports that live audio is unavailable.
 
 To undo everything: copy your timestamped backup back with
 `sudo cp -p /etc/asound.conf.bak.YYYYMMDD-HHMMSS /etc/asound.conf` (or delete
 the appended block), set `REC_CARD` back to its previous value, and restart
-the two services.
+`birdnet_recording.service`.
 
 ## Card numbers move; card names do not
 
@@ -212,7 +239,7 @@ format, or a microphone that is not actually powered. Treat silence as a reason
 to check these one by one, not as a diagnosis on its own. For PulseAudio,
 see `ensure_pulseaudio` in `scripts/birdnet_recording.sh` and the list above.
 
-Do the same for the live stream: listen to it, and check that
+Do the same for the live stream: press listen, and while it plays check that
 `systemctl is-active livestream.service` reports `active`.
 
 ## Non-English systems

@@ -103,6 +103,12 @@ CADDY_PWD=
 
 ICE_PWD=birdnetpi
 
+## LAZY_LISTENING=1 runs the live stream only while someone listens: the listen
+## button starts it, and it stops after a minute without listeners. Set it to 0
+## to keep the stream running for players that open /stream directly.
+
+LAZY_LISTENING=1
+
 #-----------------------  Web-hosting/Caddy File-server -----------------------#
 #_______The three variables below can be set to enable internet access_________#
 #____________to your data,(e.g., extractions, raw data, live___________________#

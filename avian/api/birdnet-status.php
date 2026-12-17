@@ -8,6 +8,7 @@
 //   services  - status of every birdnet_* unit + caddy + php-fpm
 //   logs      - &unit=<name>&lines=N: last N lines of that unit's journal
 //   restart   - POST &unit=<name>: restart a single service (whitelisted)
+//   live-audio - POST: start the on-demand live stream (lazy listening)
 //   diag      - everything in one go (system + services + recent logs)
 //
 // Direct requests on the station's private address may be available without a
@@ -193,7 +194,7 @@ function read_conf_summary(string $p): array {
     if (!is_readable($p)) return ['readable' => false];
     $keys = [
         'CONFIDENCE','SENSITIVITY','OVERLAP','REC_CARD','LATITUDE','LONGITUDE',
-        'MODEL','SITE_NAME',
+        'MODEL','SITE_NAME','LAZY_LISTENING',
     ];
     $vals = [];
     foreach (file($p, FILE_IGNORE_NEW_LINES) as $line) {
@@ -324,7 +325,13 @@ switch ($action) {
     }
 
     case 'services': {
-        echo json_encode(['services' => services_status(), 'as_of' => date('c')]);
+        $conf = read_conf_summary($CONF_PATH);
+        echo json_encode([
+            'services'       => services_status(),
+            // Lazy listening is on unless birdnet.conf turns it off.
+            'lazy_listening' => ($conf['values']['LAZY_LISTENING'] ?? '1') !== '0',
+            'as_of'          => date('c'),
+        ]);
         break;
     }
 
@@ -354,6 +361,26 @@ switch ($action) {
             'ok'   => $ok,
             'rc'   => $rc,
             'out'  => $ok ? '' : (string)($decoded['error'] ?? 'restart failed'),
+        ]);
+        break;
+    }
+
+    case 'live-audio': {
+        avian_require_json_action();
+        // The stream itself is served only on the station's own network.
+        if (!avian_is_direct_local_request($_SERVER)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'not found']);
+            break;
+        }
+        $rc = 0;
+        $raw = admin_control_output($ADMIN_CONTROL, ['live-audio-start'], $rc);
+        $decoded = json_decode($raw, true);
+        $ok = $rc === 0 && is_array($decoded) && !empty($decoded['ok']);
+        if (!$ok) http_response_code(503);
+        echo json_encode([
+            'ok'    => $ok,
+            'error' => $ok ? '' : (string)($decoded['error'] ?? 'live audio unavailable'),
         ]);
         break;
     }

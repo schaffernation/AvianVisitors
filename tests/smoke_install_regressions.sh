@@ -322,10 +322,19 @@ wait "$recording_pid"
   && [ ! -e "$exclusive/pulse" ] \
   || { printf '%s\n' 'live stream contended with direct recording' >&2; exit 1; }
 
-grep -A14 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
-  | grep -q '^Restart=always$' \
-  || { printf '%s\n' 'new live stream unit lost restart resilience' >&2; exit 1; }
-grep -A14 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
+grep -A20 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
+  | grep -q '^Restart=on-failure$' \
+  || { printf '%s\n' 'new live stream unit restarts after an idle stop' >&2; exit 1; }
+grep -A20 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
+  | grep -q '^StartLimitBurst=5$' \
+  || { printf '%s\n' 'new live stream unit can restart without limit' >&2; exit 1; }
+grep -A25 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
+  | grep -q '^    systemctl disable livestream.service$' \
+  || { printf '%s\n' 'new live stream unit starts at boot instead of on demand' >&2; exit 1; }
+grep -A25 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
+  | grep -q 'LAZY_LISTENING:-1}" = 0' \
+  || { printf '%s\n' 'new live stream unit ignores LAZY_LISTENING=0' >&2; exit 1; }
+grep -A20 '^install_livestream_service()' "$repo/scripts/install_services.sh" \
   | grep -q '^ExecCondition=/usr/local/bin/livestream.sh --check$' \
   || { printf '%s\n' 'new live stream unit lacks its capture condition' >&2; exit 1; }
 grep -q 'systemctl stop livestream.service' "$repo/scripts/reinstall_services.sh" \
