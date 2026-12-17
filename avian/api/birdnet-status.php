@@ -8,6 +8,7 @@
 //   services  - status of every birdnet_* unit + caddy + php-fpm
 //   logs      - &unit=<name>&lines=N: last N lines of that unit's journal
 //   restart   - POST &unit=<name>: restart a single service (whitelisted)
+//   live-audio - POST: start the on-demand live stream (lazy listening)
 //   diag      - everything in one go (system + services + recent logs)
 //
 // Direct requests on the station's private address may be available without a
@@ -354,6 +355,26 @@ switch ($action) {
             'ok'   => $ok,
             'rc'   => $rc,
             'out'  => $ok ? '' : (string)($decoded['error'] ?? 'restart failed'),
+        ]);
+        break;
+    }
+
+    case 'live-audio': {
+        avian_require_json_action();
+        // The stream itself is served only on the station's own network.
+        if (!avian_is_direct_local_request($_SERVER)) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'not found']);
+            break;
+        }
+        $rc = 0;
+        $raw = admin_control_output($ADMIN_CONTROL, ['live-audio-start'], $rc);
+        $decoded = json_decode($raw, true);
+        $ok = $rc === 0 && is_array($decoded) && !empty($decoded['ok']);
+        if (!$ok) http_response_code(503);
+        echo json_encode([
+            'ok'    => $ok,
+            'error' => $ok ? '' : (string)($decoded['error'] ?? 'live audio unavailable'),
         ]);
         break;
     }

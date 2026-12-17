@@ -679,6 +679,58 @@ read_config_values() {
   set_config_values "${values[@]}"
 }
 
+# Live audio may run unless LAN password protection is changing, or is on
+# without the Educators profile that proxies the stream to signed-in users.
+require_live_audio_allowed() {
+  local transition transition_before transition_opened transition_size transition_raw
+  local transition_version transition_phase transition_restore transition_extra
+  transition=$AUTH_DIR/icecast-start-blocked
+  if [ -e "$transition" ] || [ -L "$transition" ]; then
+    [ -f "$transition" ] && [ ! -L "$transition" ] \
+      && [ "$(stat -c '%u:%g:%a:%h' -- "$transition")" = '0:0:400:1' ] \
+      || fail "live audio start guard state is unsafe"
+    transition_before=$(stat -c '%d:%i' -- "$transition") \
+      || fail "live audio start guard state is unsafe"
+    exec 6<"$transition"
+    transition_opened=$(stat -Lc '%d:%i:%u:%g:%a:%h:%s' -- /proc/self/fd/6) \
+      || fail "live audio start guard state is unsafe"
+    transition_size=${transition_opened##*:}
+    [ "$transition_opened" = "$transition_before:0:0:400:1:$transition_size" ] \
+      && [ "$transition_size" -ge 3 ] && [ "$transition_size" -le 64 ] \
+      || fail "live audio start guard state is unsafe"
+    transition_raw=$(cat <&6)
+    [ "$transition_size" -eq $(( ${#transition_raw} + 1 )) ] \
+      && [ "$(stat -c '%d:%i' -- "$transition")" = "$transition_before" ] \
+      || fail "live audio start guard state is unsafe"
+    if [ "$transition_raw" = v1 ]; then
+      fail "live audio is disabled while LAN password protection is changing or enabled"
+    fi
+    IFS=$'\t' read -r transition_version transition_phase transition_restore transition_extra \
+      <<<"$transition_raw"
+    [ -z "${transition_extra:-}" ] \
+      && [ "$transition_version" = v2 ] \
+      && [ "$transition_raw" = "$transition_version"$'\t'"$transition_phase"$'\t'"$transition_restore" ] \
+      || fail "live audio start guard state is unsafe"
+    case "$transition_phase:$transition_restore" in
+      restoring:yes) ;;
+      blocked:yes|blocked:no|blocked:unknown)
+        fail "live audio is disabled while LAN password protection is changing or enabled"
+        ;;
+      *) fail "live audio start guard state is unsafe" ;;
+    esac
+  fi
+  auth_marker_status \
+    || fail "admin credential initialization is incomplete; live audio remains disabled"
+  read_auth_state \
+    || fail "admin credential state is unsafe or malformed; live audio remains disabled"
+  if [ "$AUTH_REQUIRED" = 1 ]; then
+    read_educator_state \
+      || fail "Educators profile state is unsafe or missing; live audio remains disabled"
+    [ "$EDUCATOR_ENABLED" = 1 ] \
+      || fail "live audio is disabled while LAN password protection is enabled"
+  fi
+}
+
 action=${1:-version}
 case "$action" in
   mark-incorrect)
@@ -716,52 +768,29 @@ case "$action" in
     ;;
   icecast-start-allowed)
     [ "$#" -eq 1 ] || fail "live audio start check takes no arguments"
-    transition=$AUTH_DIR/icecast-start-blocked
-    if [ -e "$transition" ] || [ -L "$transition" ]; then
-      [ -f "$transition" ] && [ ! -L "$transition" ] \
-        && [ "$(stat -c '%u:%g:%a:%h' -- "$transition")" = '0:0:400:1' ] \
-        || fail "live audio start guard state is unsafe"
-      transition_before=$(stat -c '%d:%i' -- "$transition") \
-        || fail "live audio start guard state is unsafe"
-      exec 6<"$transition"
-      transition_opened=$(stat -Lc '%d:%i:%u:%g:%a:%h:%s' -- /proc/self/fd/6) \
-        || fail "live audio start guard state is unsafe"
-      transition_size=${transition_opened##*:}
-      [ "$transition_opened" = "$transition_before:0:0:400:1:$transition_size" ] \
-        && [ "$transition_size" -ge 3 ] && [ "$transition_size" -le 64 ] \
-        || fail "live audio start guard state is unsafe"
-      transition_raw=$(cat <&6)
-      [ "$transition_size" -eq $(( ${#transition_raw} + 1 )) ] \
-        && [ "$(stat -c '%d:%i' -- "$transition")" = "$transition_before" ] \
-        || fail "live audio start guard state is unsafe"
-      if [ "$transition_raw" = v1 ]; then
-        fail "live audio is disabled while LAN password protection is changing or enabled"
-      fi
-      IFS=$'\t' read -r transition_version transition_phase transition_restore transition_extra \
-        <<<"$transition_raw"
-      [ -z "${transition_extra:-}" ] \
-        && [ "$transition_version" = v2 ] \
-        && [ "$transition_raw" = "$transition_version"$'\t'"$transition_phase"$'\t'"$transition_restore" ] \
-        || fail "live audio start guard state is unsafe"
-      case "$transition_phase:$transition_restore" in
-        restoring:yes) ;;
-        blocked:yes|blocked:no|blocked:unknown)
-          fail "live audio is disabled while LAN password protection is changing or enabled"
-          ;;
-        *) fail "live audio start guard state is unsafe" ;;
-      esac
-    fi
-    auth_marker_status \
-      || fail "admin credential initialization is incomplete; live audio remains disabled"
-    read_auth_state \
-      || fail "admin credential state is unsafe or malformed; live audio remains disabled"
-    if [ "$AUTH_REQUIRED" = 1 ]; then
-      read_educator_state \
-        || fail "Educators profile state is unsafe or missing; live audio remains disabled"
-      [ "$EDUCATOR_ENABLED" = 1 ] \
-        || fail "live audio is disabled while LAN password protection is enabled"
-    fi
+    require_live_audio_allowed
     printf '{"ok":true,"allowed":true}\n'
+    ;;
+  live-audio-start)
+    [ "$#" -eq 1 ] || fail "live audio start takes no arguments"
+    require_live_audio_allowed
+    /bin/systemctl is-active --quiet icecast2 \
+      || fail "live audio is unavailable: Icecast is not running"
+    /bin/systemctl reset-failed livestream 2>/dev/null || true
+    /bin/systemctl start livestream || fail "live audio could not start"
+    /bin/systemctl is-active --quiet livestream \
+      || fail "live audio is unavailable: the microphone is reserved for recording"
+    # Wait for the mount, so the browser's first request finds the stream.
+    for _ in {1..20}; do
+      icecast_status=$(/usr/bin/curl -fsS --max-time 1 \
+        http://127.0.0.1:8000/status-json.xsl 2>/dev/null) || icecast_status=''
+      if [[ "$icecast_status" == *'/stream"'* ]]; then
+        printf '{"ok":true}\n'
+        exit 0
+      fi
+      sleep 0.5
+    done
+    fail "live audio did not start in time"
     ;;
   restart)
     [ "$#" -eq 2 ] || fail "restart requires one unit"

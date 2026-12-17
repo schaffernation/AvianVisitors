@@ -151,7 +151,8 @@ apply_livestream_policy() {
   [ -r "$CONFIG_FILE" ] || die 'BirdNET-Pi configuration was not found'
   # A direct ALSA PCM cannot be shared reliably between the recorder and the
   # optional live stream. Keep recording authoritative, and give existing
-  # installs the same restart policy used by a new install.
+  # installs the same lazy listening policy used by a new install: the stream
+  # is started on demand, so it is never enabled at boot.
   livestream_dropin_dir=/etc/systemd/system/livestream.service.d
   if [ -L "$livestream_dropin_dir" ] \
     || { [ -e "$livestream_dropin_dir" ] && [ ! -d "$livestream_dropin_dir" ]; }; then
@@ -174,8 +175,11 @@ apply_livestream_policy() {
   fi
   livestream_dropin_temp=$(mktemp "$livestream_dropin_dir/.avian-visitors.XXXXXX")
   printf '%s\n' \
+    '[Unit]' \
+    'StartLimitIntervalSec=60' \
+    'StartLimitBurst=5' \
     '[Service]' \
-    'Restart=always' \
+    'Restart=on-failure' \
     'ExecCondition=/usr/local/bin/livestream.sh --check' \
     >"$livestream_dropin_temp"
   chown root:root "$livestream_dropin_temp"
@@ -183,11 +187,12 @@ apply_livestream_policy() {
   mv -f "$livestream_dropin_temp" "$livestream_dropin_path"
 
   systemctl daemon-reload
+  systemctl --quiet disable livestream.service
+  systemctl stop livestream.service
   recording_card=$(conf_value "$CONFIG_FILE" REC_CARD)
   rtsp_stream=$(conf_value "$CONFIG_FILE" RTSP_STREAM)
   case "${rtsp_stream}:${recording_card}" in
     :hw:*|:plughw:*)
-      systemctl stop livestream.service
       printf 'Live stream policy: %s is reserved for bird recording; the live stream was stopped.\n' \
         "$recording_card"
       recording_user=$(conf_value "$CONFIG_FILE" BIRDNET_USER)
@@ -201,7 +206,7 @@ apply_livestream_policy() {
       fi
       ;;
     *)
-      printf '%s\n' 'Live stream policy: shared audio or RTSP remains available.'
+      printf '%s\n' 'Live stream policy: shared audio or RTSP starts when someone listens.'
       ;;
   esac
 }

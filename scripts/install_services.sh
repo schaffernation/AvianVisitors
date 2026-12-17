@@ -501,14 +501,18 @@ config_icecast() {
   systemctl enable icecast2.service
 }
 
+# Lazy listening: not enabled at boot. The listen button starts the stream
+# through avian-admin-control, and livestream.sh stops it once idle.
 install_livestream_service() {
   cat << EOF > $HOME/BirdNET-Pi/templates/livestream.service
 [Unit]
 Description=BirdNET-Pi Live Stream
 After=network-online.target
 Requires=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 [Service]
-Restart=always
+Restart=on-failure
 Type=simple
 RestartSec=3
 User=${USER}
@@ -518,7 +522,7 @@ ExecStart=/usr/local/bin/livestream.sh
 WantedBy=multi-user.target
 EOF
   ln -sf $HOME/BirdNET-Pi/templates/livestream.service /usr/lib/systemd/system
-  systemctl enable livestream.service
+  systemctl disable livestream.service
 }
 
 install_cron_template() {

@@ -7350,6 +7350,19 @@
         return parsed.href;
       } catch (e) { return ''; }
     }
+    // Lazy listening: the station starts its stream on request, and stops it
+    // again once no one has listened for a minute.
+    function startStream() {
+      return adminFetch('./avian/api/birdnet-status.php?action=live-audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Avian-Action': '1' },
+        body: '{}',
+      }).then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok || !body.ok) throw new Error(body.error || 'live audio unavailable');
+        });
+      });
+    }
     function streamUrl() {
       if (!options.protectedStream) return Promise.resolve('/stream?t=' + Date.now());
       var revision = window.__educatorState && window.__educatorState.state_revision;
@@ -7365,7 +7378,7 @@
         });
       });
     }
-    function blessProtectedAudio() {
+    function blessAudio() {
       if (!audio) audio = new Audio();
       var AudioContextType = window.AudioContext || window.webkitAudioContext;
       if (AudioContextType && !audioContext) audioContext = new AudioContextType();
@@ -7416,12 +7429,15 @@
       button.innerHTML = stopIcon + '<span>stop</span>';
       setStatus('connecting...');
       if (!audio) audio = new Audio();
-      // A protected grant arrives after this click. Start one persistent
-      // media element now so Safari and iOS preserve the click's playback
-      // permission when the real one-use URL arrives.
-      if (options.protectedStream && !retry) blessProtectedAudio();
+      // The stream's URL is ready only after the station has started it.
+      // Start one persistent media element now so Safari and iOS preserve
+      // the click's playback permission when the real URL arrives.
+      if (!retry) blessAudio();
       audioClaim(stop);
-      streamUrl().then(function (url) {
+      startStream().then(function () {
+        if (token !== attempt || state !== 'connecting') return null;
+        return streamUrl();
+      }).then(function (url) {
         if (token !== attempt || state !== 'connecting') return;
         try { audio.pause(); } catch (e) { }
         audio.loop = false;
@@ -13297,7 +13313,7 @@
       ['analysis', 'runs the model on each chunk', 'birdnet_analysis'],
       ['log', 'writes detections to the database', 'birdnet_log'],
       ['spectrogram', 'legacy live fft view', 'spectrogram_viewer'],
-      ['livestream', 'feed behind the live-audio button', 'livestream'],
+      ['livestream', 'runs while someone listens', 'livestream'],
       ['icecast', 'serves that stream to the browser', 'icecast2'],
     ];
     var html = '<h2 class="admin-section-head">services</h2>';
@@ -13423,8 +13439,11 @@
         adminBody.querySelectorAll('.tool-card').forEach(function (card) {
           if (card.dataset.busy) return;
           var st = svc[card.dataset.unit];
+          // The live stream runs only while someone listens, so stopped is
+          // its normal state.
           var live = st && st.active === 'active' ? 'running'
-            : st && st.active === 'inactive' ? 'stopped'
+            : st && st.active === 'inactive'
+              ? (card.dataset.unit === 'livestream' ? 'idle' : 'stopped')
             : st ? 'error' : 'unknown';
           var b = card.querySelector('.badge');
           b.dataset.live = live;

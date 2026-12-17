@@ -259,6 +259,8 @@ printf 'v1\n' >/var/lib/avian-visitors/icecast-start-blocked
 chmod 0400 /var/lib/avian-visitors/icecast-start-blocked
 expect_failure "transition Icecast start condition" "changing or enabled" \
   "$admin" icecast-start-allowed
+expect_failure "transition live audio start" "changing or enabled" \
+  "$admin" live-audio-start
 rm -f /var/lib/avian-visitors/icecast-start-blocked
 grep -Fxq '{"version":1,"entries":{}}' /var/lib/avian-visitors/admin-auth.rate \
   || fail "admin rate state was not initialized canonically"
@@ -621,6 +623,10 @@ expect_failure "protected Icecast restart" "Educators profile state is unsafe or
   "$admin" restart icecast2
 expect_failure "protected Icecast start condition" "Educators profile state is unsafe or missing" \
   "$admin" icecast-start-allowed
+expect_failure "protected live audio start" "Educators profile state is unsafe or missing" \
+  "$admin" live-audio-start
+expect_failure "live audio start with arguments" "takes no arguments" \
+  "$admin" live-audio-start extra
 state_snapshot=$(cat /var/lib/avian-visitors/admin-auth.state)
 printf 'malformed\n' >/var/lib/avian-visitors/admin-auth.state
 expect_failure "invalid-state Icecast restart" "state is unsafe or malformed" \

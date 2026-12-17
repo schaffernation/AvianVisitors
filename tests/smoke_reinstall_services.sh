@@ -469,18 +469,19 @@ grep -Fxq \
   || fail 'first-hop Icecast start guard condition is missing'
 [ -f /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf ] \
   || fail 'first-hop refresh did not install the live stream restart policy'
-if grep -qx 'Restart=on-failure' \
-  /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf; then
-  fail 'first-hop live stream policy downgraded restart resilience'
-fi
-grep -qx 'Restart=always' \
+grep -qx 'Restart=on-failure' \
   /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf \
-  || fail 'first-hop live stream policy has the wrong restart mode'
+  || fail 'first-hop live stream policy restarts after an idle stop'
+grep -qx 'StartLimitBurst=5' \
+  /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf \
+  || fail 'first-hop live stream policy can restart without limit'
 grep -qx 'ExecCondition=/usr/local/bin/livestream.sh --check' \
   /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf \
   || fail 'first-hop live stream policy lacks its capture condition'
 [ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 1 ] \
   || fail 'first-hop refresh did not immediately stop direct live streaming'
+[ "$(grep -c '^--quiet disable livestream.service$' "$test_root/systemctl.log")" -eq 1 ] \
+  || fail 'first-hop refresh left the live stream starting at boot'
 grep -q 'PulseAudio is still running for birdrefresh' "$test_root/refresh.log" \
   || fail 'first-hop refresh did not report the existing PulseAudio process'
 grep -q 'Bird recording is not yet confirmed recovered' "$test_root/refresh.log" \
@@ -567,7 +568,7 @@ policy_file=/etc/systemd/system/livestream.service.d/10-avian-visitors-restart.c
   || fail 'safe existing live stream drop-in was rejected'
 [ ! -s "$test_root/safe-policy.err" ] \
   || fail 'safe existing live stream drop-in produced unexpected stderr'
-grep -q 'shared audio or RTSP remains available' "$test_root/safe-policy.out" \
+grep -q 'shared audio or RTSP starts when someone listens' "$test_root/safe-policy.out" \
   || fail 'shared-audio policy status was not reported'
 [ "$(stat -c '%U:%G:%a' "$policy_file")" = root:root:644 ] \
   || fail 'safe existing live stream drop-in lost its ownership or mode'
@@ -670,16 +671,17 @@ done
 # one more. The phase checks above prevent duplicate reloads from canceling out.
 [ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 9 ] \
   || fail 'daemon reload was not idempotent'
-[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 2 ] \
-  || fail 'direct ALSA mode did not stop live streaming'
-if grep -q '^disable .*livestream.service$' "$test_root/systemctl.log"; then
-  fail 'direct ALSA mode disabled the live stream unit'
-fi
+# Each policy run, shared or direct, stops the stream and leaves it to start
+# on demand: two full refreshes plus the explicit audio-policy check.
+[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 3 ] \
+  || fail 'policy refresh did not stop live streaming'
+[ "$(grep -c '^--quiet disable livestream.service$' "$test_root/systemctl.log")" -eq 3 ] \
+  || fail 'policy refresh left the live stream starting at boot'
 [ -f /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf ] \
   || fail 'live stream restart drop-in was not installed'
 [ "$(stat -c '%U:%G:%a' /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf)" = root:root:644 ] \
   || fail 'live stream restart drop-in permissions are unsafe'
-grep -qx 'Restart=always' \
+grep -qx 'Restart=on-failure' \
   /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf \
   || fail 'live stream restart drop-in has the wrong policy'
 grep -qx 'ExecCondition=/usr/local/bin/livestream.sh --check' \
