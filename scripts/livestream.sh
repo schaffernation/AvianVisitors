@@ -36,7 +36,8 @@ if [ "$ACTIVATE_FREQSHIFT_IN_LIVESTREAM" == "true" ]; then
 fi
 
 # Lazy listening: the stream starts when someone presses listen and stops
-# itself once Icecast has reported no listeners for IDLE_SECONDS.
+# itself once Icecast has reported no listeners for IDLE_SECONDS. With
+# LAZY_LISTENING=0 it runs until stopped.
 IDLE_SECONDS=60
 CHECK_SECONDS=10
 
@@ -89,6 +90,11 @@ ffmpeg -nostdin -loglevel $LOGGING_LEVEL -ac ${CHANNELS} "${INPUT[@]}" -acodec l
   ${FREQSHIFT_OPT} \
   -f mp3 icecast://source:${ICE_PWD}@localhost:8000/stream -re &
 STREAM_PID=$!
+
+if [ "${LAZY_LISTENING:-1}" = 0 ]; then
+  wait "$STREAM_PID"
+  exit
+fi
 
 idle=0
 while sleep "$CHECK_SECONDS" && kill -0 "$STREAM_PID" 2>/dev/null; do

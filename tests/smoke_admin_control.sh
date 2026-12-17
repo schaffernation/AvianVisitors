@@ -627,6 +627,10 @@ expect_failure "protected live audio start" "Educators profile state is unsafe o
   "$admin" live-audio-start
 expect_failure "live audio start with arguments" "takes no arguments" \
   "$admin" live-audio-start extra
+expect_failure "live audio policy with arguments" "takes no arguments" \
+  "$admin" live-audio-policy extra
+expect_failure "non-boolean lazy listening" "invalid config value for LAZY_LISTENING" \
+  "$admin" config-set LAZY_LISTENING yes
 state_snapshot=$(cat /var/lib/avian-visitors/admin-auth.state)
 printf 'malformed\n' >/var/lib/avian-visitors/admin-auth.state
 expect_failure "invalid-state Icecast restart" "state is unsafe or malformed" \

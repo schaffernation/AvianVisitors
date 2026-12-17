@@ -32,6 +32,12 @@ To hear the microphone from a terminal, start the stream first:
 sudo systemctl start livestream.service
 ```
 
+Players that open `/stream` directly, such as VLC or a home automation
+system, need the stream running all the time. Turn off **Lazy listening** in
+settings, or set `LAZY_LISTENING=0` in `birdnet.conf` and run
+`sudo /usr/local/sbin/avian-service-refresh --audio-policy`. The stream then
+starts at boot and runs until stopped, as it did before.
+
 ## Running the live stream and the analysis at the same time
 
 `birdnet_recording.sh` and `livestream.sh` both open `$REC_CARD`:

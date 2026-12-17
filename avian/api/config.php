@@ -38,6 +38,8 @@ $ALLOWED = [
     'SF_THRESH'          => ['type' => 'float', 'min' => 0.0005, 'max' => 0.99, 'restart' => true],
     'OVERLAP'            => ['type' => 'float', 'min' => 0.0,  'max' => 2.5,  'restart' => true],
     'RESET_AT_MIDNIGHT'  => ['type' => 'bool'],
+    // Applied to the live stream service right after it is written.
+    'LAZY_LISTENING'     => ['type' => 'bool'],
     'MAX_FILES_SPECIES'  => ['type' => 'int',   'min' => 0,    'max' => 100000],
     'FULL_DISK'          => ['type' => 'enum',  'values' => ['purge', 'keep']],
     'PURGE_THRESHOLD'    => ['type' => 'int',   'min' => 50,   'max' => 99],
@@ -390,6 +392,18 @@ if ($method === 'POST') {
             http_response_code(500);
             echo json_encode(['error' => $result['error'] ?? 'config write failed']);
             exit;
+        }
+        if (array_key_exists('LAZY_LISTENING', $updates)) {
+            $result = run_admin_control($ADMIN_CONTROL, ['live-audio-policy']);
+            if (empty($result['ok'])) {
+                http_response_code(500);
+                echo json_encode([
+                    'ok' => false,
+                    'error' => 'settings saved, but the live stream did not follow: '
+                        . ($result['error'] ?? 'unknown error'),
+                ]);
+                exit;
+            }
         }
     }
 

@@ -478,7 +478,7 @@ grep -qx 'StartLimitBurst=5' \
 grep -qx 'ExecCondition=/usr/local/bin/livestream.sh --check' \
   /etc/systemd/system/livestream.service.d/10-avian-visitors-restart.conf \
   || fail 'first-hop live stream policy lacks its capture condition'
-[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 1 ] \
+[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 2 ] \
   || fail 'first-hop refresh did not immediately stop direct live streaming'
 [ "$(grep -c '^--quiet disable livestream.service$' "$test_root/systemctl.log")" -eq 1 ] \
   || fail 'first-hop refresh left the live stream starting at boot'
@@ -575,6 +575,16 @@ grep -q 'shared audio or RTSP starts when someone listens' "$test_root/safe-poli
 [ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 5 ] \
   || fail 'explicit audio-policy refresh performed an unexpected daemon reload'
 
+# With lazy listening off, the stream starts at boot again.
+printf 'LAZY_LISTENING=0\n' >>/etc/birdnet/birdnet.conf
+/usr/local/sbin/avian-service-refresh --audio-policy >"$test_root/always-policy.out" \
+  || fail 'always-on live stream policy was rejected'
+grep -q 'shared audio or RTSP remains available' "$test_root/always-policy.out" \
+  || fail 'always-on policy status was not reported'
+[ "$(grep -c '^--quiet enable livestream.service$' "$test_root/systemctl.log")" -eq 1 ] \
+  || fail 'always-on policy did not start the live stream at boot'
+sed -i '/^LAZY_LISTENING=/d' /etc/birdnet/birdnet.conf
+
 # Never replace a policy file whose ownership shows that it is not managed by
 # root. Restore the fixture afterward so the remaining idempotence checks run.
 policy_hash=$(sha256sum "$policy_file" | cut -d' ' -f1)
@@ -591,7 +601,7 @@ grep -q 'live stream drop-in file is unsafe' "$test_root/unsafe-policy.err" \
   || fail 'unsafe live stream drop-in contents were changed'
 chown root:root "$policy_file"
 chmod 0644 "$policy_file"
-[ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 5 ] \
+[ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 6 ] \
   || fail 'rejected audio policy changed systemd state'
 
 sed -i 's|^RTSP_STREAM=.*|RTSP_STREAM=rtsp://camera.example.test/audio|' \
@@ -667,13 +677,15 @@ for target in \
 done
 
 # Three reloads belong to each full refresh: live-stream policy, final service
-# refresh, and Icecast start guard. The explicit safe audio-policy check adds
-# one more. The phase checks above prevent duplicate reloads from canceling out.
-[ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 9 ] \
+# refresh, and Icecast start guard. The explicit safe and always-on
+# audio-policy checks add two more. The phase checks above prevent duplicate
+# reloads from canceling out.
+[ "$(grep -c '^daemon-reload$' "$test_root/systemctl.log")" -eq 10 ] \
   || fail 'daemon reload was not idempotent'
-# Each policy run, shared or direct, stops the stream and leaves it to start
-# on demand: two full refreshes plus the explicit audio-policy check.
-[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 3 ] \
+# Each lazy policy run stops the stream and leaves it to start on demand: two
+# full refreshes plus the explicit safe check. Both full refreshes run on a
+# direct device, so each stops it once more for the recorder.
+[ "$(grep -c '^stop livestream.service$' "$test_root/systemctl.log")" -eq 5 ] \
   || fail 'policy refresh did not stop live streaming'
 [ "$(grep -c '^--quiet disable livestream.service$' "$test_root/systemctl.log")" -eq 3 ] \
   || fail 'policy refresh left the live stream starting at boot'

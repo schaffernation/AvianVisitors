@@ -188,7 +188,7 @@ valid_config_value() {
     SENSITIVITY) valid_number "$value" 0.5 1.5 ;;
     SF_THRESH) valid_number "$value" 0.0005 0.99 ;;
     OVERLAP) valid_number "$value" 0 2.5 ;;
-    RESET_AT_MIDNIGHT) [ "$value" = 0 ] || [ "$value" = 1 ] ;;
+    RESET_AT_MIDNIGHT|LAZY_LISTENING) [ "$value" = 0 ] || [ "$value" = 1 ] ;;
     LATITUDE) valid_number "$value" -90 90 ;;
     LONGITUDE) valid_number "$value" -180 180 ;;
     MAX_FILES_SPECIES)
@@ -791,6 +791,24 @@ case "$action" in
       sleep 0.5
     done
     fail "live audio did not start in time"
+    ;;
+  live-audio-policy)
+    [ "$#" -eq 1 ] || fail "live audio policy takes no arguments"
+    lazy_listening=$(conf_value "$conf_path" LAZY_LISTENING) || lazy_listening=1
+    if [ "$lazy_listening" = 0 ]; then
+      /bin/systemctl --quiet enable livestream \
+        || fail "could not keep live audio running"
+      # Start it now when live audio is allowed; boot starts it otherwise.
+      if (require_live_audio_allowed) >/dev/null 2>&1; then
+        /bin/systemctl start livestream || true
+      fi
+      printf '{"ok":true,"lazy":false}\n'
+    else
+      /bin/systemctl --quiet disable livestream \
+        || fail "could not switch live audio to lazy listening"
+      /bin/systemctl stop livestream || fail "could not stop live audio"
+      printf '{"ok":true,"lazy":true}\n'
+    fi
     ;;
   restart)
     [ "$#" -eq 2 ] || fail "restart requires one unit"

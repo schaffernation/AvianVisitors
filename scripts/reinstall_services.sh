@@ -146,13 +146,13 @@ conf_value() {
 apply_livestream_policy() {
   local livestream_dropin_dir livestream_dropin_mode livestream_dropin_owner
   local livestream_dropin_path livestream_dropin_temp recording_card rtsp_stream
-  local recording_user
+  local recording_user lazy_listening
 
   [ -r "$CONFIG_FILE" ] || die 'BirdNET-Pi configuration was not found'
   # A direct ALSA PCM cannot be shared reliably between the recorder and the
   # optional live stream. Keep recording authoritative, and give existing
-  # installs the same lazy listening policy used by a new install: the stream
-  # is started on demand, so it is never enabled at boot.
+  # installs the same lazy listening policy used by a new install: unless
+  # LAZY_LISTENING=0, the stream is started on demand, never at boot.
   livestream_dropin_dir=/etc/systemd/system/livestream.service.d
   if [ -L "$livestream_dropin_dir" ] \
     || { [ -e "$livestream_dropin_dir" ] && [ ! -d "$livestream_dropin_dir" ]; }; then
@@ -187,12 +187,18 @@ apply_livestream_policy() {
   mv -f "$livestream_dropin_temp" "$livestream_dropin_path"
 
   systemctl daemon-reload
-  systemctl --quiet disable livestream.service
-  systemctl stop livestream.service
+  lazy_listening=$(conf_value "$CONFIG_FILE" LAZY_LISTENING)
+  if [ "$lazy_listening" = 0 ]; then
+    systemctl --quiet enable livestream.service
+  else
+    systemctl --quiet disable livestream.service
+    systemctl stop livestream.service
+  fi
   recording_card=$(conf_value "$CONFIG_FILE" REC_CARD)
   rtsp_stream=$(conf_value "$CONFIG_FILE" RTSP_STREAM)
   case "${rtsp_stream}:${recording_card}" in
     :hw:*|:plughw:*)
+      systemctl stop livestream.service
       printf 'Live stream policy: %s is reserved for bird recording; the live stream was stopped.\n' \
         "$recording_card"
       recording_user=$(conf_value "$CONFIG_FILE" BIRDNET_USER)
@@ -206,7 +212,11 @@ apply_livestream_policy() {
       fi
       ;;
     *)
-      printf '%s\n' 'Live stream policy: shared audio or RTSP starts when someone listens.'
+      if [ "$lazy_listening" = 0 ]; then
+        printf '%s\n' 'Live stream policy: shared audio or RTSP remains available.'
+      else
+        printf '%s\n' 'Live stream policy: shared audio or RTSP starts when someone listens.'
+      fi
       ;;
   esac
 }

@@ -194,7 +194,7 @@ function read_conf_summary(string $p): array {
     if (!is_readable($p)) return ['readable' => false];
     $keys = [
         'CONFIDENCE','SENSITIVITY','OVERLAP','REC_CARD','LATITUDE','LONGITUDE',
-        'MODEL','SITE_NAME',
+        'MODEL','SITE_NAME','LAZY_LISTENING',
     ];
     $vals = [];
     foreach (file($p, FILE_IGNORE_NEW_LINES) as $line) {
@@ -325,7 +325,13 @@ switch ($action) {
     }
 
     case 'services': {
-        echo json_encode(['services' => services_status(), 'as_of' => date('c')]);
+        $conf = read_conf_summary($CONF_PATH);
+        echo json_encode([
+            'services'       => services_status(),
+            // Lazy listening is on unless birdnet.conf turns it off.
+            'lazy_listening' => ($conf['values']['LAZY_LISTENING'] ?? '1') !== '0',
+            'as_of'          => date('c'),
+        ]);
         break;
     }
 

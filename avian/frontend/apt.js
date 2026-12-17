@@ -12966,6 +12966,7 @@
           + settingsSlider('SENSITIVITY', 'Sensitivity', 'sigmoid slope on the classifier output', v.SENSITIVITY, 0.5, 1.5, 0.05, 2, 1.25)
           + settingsSlider('OVERLAP', 'Chunk overlap', 'seconds re-analyzed per pass', v.OVERLAP, 0, 2.5, 0.1, 1, 0.0)
           + settingsToggle('RESET_AT_MIDNIGHT', 'Reset at midnight', 'keep time windows inside the current day', !!v.RESET_AT_MIDNIGHT)
+          + settingsToggle('LAZY_LISTENING', 'Lazy listening', 'stream live audio only while someone listens', v.LAZY_LISTENING !== false)
           + '</section><section>'
           + stationRow(v)
           + settingsSecret('GEMINI_API_KEY', 'Gemini API key', 'for drawing birds on demand', sec.GEMINI_API_KEY)
@@ -13313,7 +13314,7 @@
       ['analysis', 'runs the model on each chunk', 'birdnet_analysis'],
       ['log', 'writes detections to the database', 'birdnet_log'],
       ['spectrogram', 'legacy live fft view', 'spectrogram_viewer'],
-      ['livestream', 'runs while someone listens', 'livestream'],
+      ['livestream', 'feed behind the live-audio button', 'livestream'],
       ['icecast', 'serves that stream to the browser', 'icecast2'],
     ];
     var html = '<h2 class="admin-section-head">services</h2>';
@@ -13439,11 +13440,11 @@
         adminBody.querySelectorAll('.tool-card').forEach(function (card) {
           if (card.dataset.busy) return;
           var st = svc[card.dataset.unit];
-          // The live stream runs only while someone listens, so stopped is
-          // its normal state.
+          // With lazy listening the live stream runs only while someone
+          // listens, so stopped is its normal state.
+          var idle = card.dataset.unit === 'livestream' && j.lazy_listening !== false;
           var live = st && st.active === 'active' ? 'running'
-            : st && st.active === 'inactive'
-              ? (card.dataset.unit === 'livestream' ? 'idle' : 'stopped')
+            : st && st.active === 'inactive' ? (idle ? 'idle' : 'stopped')
             : st ? 'error' : 'unknown';
           var b = card.querySelector('.badge');
           b.dataset.live = live;
